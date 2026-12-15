@@ -1,0 +1,430 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: gpu-aas-capacity-efficiency-dashboard
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: "Custom Dashboards"
+  json: |
+    {
+      "__inputs": [
+        {
+          "name": "DS_PROMETHEUS",
+          "label": "Data Science Prometheus",
+          "description": "RHOAI Data Science Thanos Querier (data-science-prometheus-datasource)",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        },
+        {
+          "name": "DS_CLUSTER_PROMETHEUS",
+          "label": "Cluster Prometheus",
+          "description": "OpenShift Cluster Monitoring (cluster-prometheus-datasource) for OCP node capacity/allocatable",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        }
+      ],
+      "annotations": {
+        "list": [
+          {
+            "builtIn": 1,
+            "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+            "enable": true,
+            "hide": true,
+            "iconColor": "rgba(0, 211, 255, 1)",
+            "name": "Annotations & Alerts",
+            "type": "dashboard"
+          }
+        ]
+      },
+      "description": "Cluster GPU capacity, allocation vs. active utilization, sustained idle GPU-hours, VRAM saturation, shared GPU detection, and hardware health from RHOAI GPU-aaS attribution metrics.",
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "title": "Cluster Capacity & Saturation",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_CLUSTER_PROMETHEUS}" },
+          "description": "Physical or extended nvidia.com/gpu capacity advertised by Kubernetes nodes.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(kube_node_status_capacity{resource=\"nvidia_com_gpu\", node=~\"$node\"})", "instant": true, "refId": "A" }
+          ],
+          "title": "Cluster GPU Capacity (OCP)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_CLUSTER_PROMETHEUS}" },
+          "description": "Schedulable nvidia.com/gpu resources reported by Kubernetes nodes.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(kube_node_status_allocatable{resource=\"nvidia_com_gpu\", node=~\"$node\"})", "instant": true, "refId": "A" }
+          ],
+          "title": "Allocatable GPUs (OCP)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Distinct (node, gpu) devices reporting through the RHOAI DCGM pipeline.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "count(count by (node, gpu, modelName) (accelerator_gpu_utilization{node=~\"$node\", modelName=~\"$gpu_model\"}))", "instant": true, "refId": "A" }
+          ],
+          "title": "Observed Physical GPUs (DCGM)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Current trusted workload GPU assignments across selected GPU families (Shape 6).",
+          "fieldConfig": { "defaults": { "decimals": 1, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+          "id": 5,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(accelerator_gpu_hours_allocated_by_model{modelName=~\"$gpu_model\"}) or vector(0)", "refId": "A" }
+          ],
+          "title": "Attributed Allocated GPUs",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Observed physical GPUs and attributed allocations per DCGM GPU family (Shape 6).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+          "id": 6,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "count by (modelName) (count by (modelName, UUID, node, gpu) (accelerator_gpu_utilization{node=~\"$node\", modelName=~\"$gpu_model\"}))", "legendFormat": "Observed - {{modelName}}", "refId": "A" },
+            { "expr": "accelerator_gpu_hours_allocated_by_model{modelName=~\"$gpu_model\"}", "legendFormat": "Allocated - {{modelName}}", "refId": "B" }
+          ],
+          "title": "Observed vs. Allocated GPUs by GPU Family",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Percentage of observed physical GPUs currently allocated per GPU family.",
+          "fieldConfig": {
+            "defaults": {
+              "max": 100,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 80 },
+                  { "color": "red", "value": 95 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+          "id": 7,
+          "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (accelerator_gpu_hours_allocated_by_model{modelName=~\"$gpu_model\"} / clamp_min(count by (modelName) (count by (modelName, UUID, node, gpu) (accelerator_gpu_utilization{node=~\"$node\", modelName=~\"$gpu_model\"})), 1))", "instant": true, "legendFormat": "{{modelName}}", "refId": "A" }
+          ],
+          "title": "Allocation Saturation % by GPU Family",
+          "type": "bargauge"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+          "id": 8,
+          "title": "Allocation vs. Utilization & Idle Waste ($__range)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Ratio of profiler-active GPU rate to allocated GPU rate across selected tenants.",
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 1,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "orange", "value": 30 },
+                  { "color": "green", "value": 60 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 14 },
+          "id": 9,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (sum(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}) / clamp_min(sum(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}), 1e-9))", "refId": "A" }
+          ],
+          "title": "Active Compute Efficiency (%)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Total allocated GPU-hours integrated over $__range (15s evaluation interval).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 14 },
+          "id": 10,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Allocated GPU-Hours ($__range)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Total profiler-confirmed idle GPU-hours integrated over $__range (Shape 12).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 14 },
+          "id": 11,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Idle GPU-Hours ($__range)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Allocated GPU-hours missing DCGM profiling data. Uncovered activity is unknown, never counted as idle.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 14 },
+          "id": 12,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "clamp_min(((sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) or vector(0)) - (sum(sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}[$__range])) or vector(0)) - (sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) or vector(0))) * 15 / 3600, 0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Profiler-Uncovered GPU-Hours ($__range)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Instantaneous GPU-hour rates over time (1 = 1 GPU allocated/active/idle per hour).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+          "id": 13,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "sum(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"})", "legendFormat": "Allocated", "refId": "A" },
+            { "expr": "sum(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"})", "legendFormat": "Active (Profiler)", "refId": "B" },
+            { "expr": "sum(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"})", "legendFormat": "Idle (Profiler)", "refId": "C" }
+          ],
+          "title": "Allocated vs. Active vs. Idle GPU Rate",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Point-in-time framebuffer capacity and usage gauges per tenant (Shape 13).",
+          "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+          "id": 14,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_memory_allocated_bytes_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "Allocated - {{namespace}}", "refId": "A" },
+            { "expr": "accelerator_gpu_memory_used_bytes_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "Used - {{namespace}}", "refId": "B" }
+          ],
+          "title": "GPU Memory Allocated vs. Used by Tenant",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 26 },
+          "id": 15,
+          "title": "Idle Reclamation, Rightsizing & GPU Sharing",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Per-tenant GPU-hours, active compute efficiency, and average VRAM utilization. Low compute and low VRAM flag rightsizing opportunities.",
+          "fieldConfig": {
+            "defaults": { "decimals": 2 },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Value #ActivePct" }, "properties": [{ "id": "displayName", "value": "Active Compute %" }, { "id": "unit", "value": "percentunit" }] },
+              { "matcher": { "id": "byName", "options": "Value #VramPct" }, "properties": [{ "id": "displayName", "value": "Avg VRAM Used %" }, { "id": "unit", "value": "percentunit" }] },
+              { "matcher": { "id": "byName", "options": "Value #Alloc" }, "properties": [{ "id": "displayName", "value": "Allocated GPU-hrs" }] },
+              { "matcher": { "id": "byName", "options": "Value #Active" }, "properties": [{ "id": "displayName", "value": "Active GPU-hrs" }] },
+              { "matcher": { "id": "byName", "options": "Value #Idle" }, "properties": [{ "id": "displayName", "value": "Idle GPU-hrs" }] }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 27 },
+          "id": 16,
+          "options": { "sortBy": [{ "desc": true, "displayName": "Idle GPU-hrs" }] },
+          "targets": [
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Alloc" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Active" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Idle" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}[$__range])) / clamp_min(sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])), 1e-9)", "format": "table", "instant": true, "refId": "ActivePct" },
+            { "expr": "avg_over_time(accelerator_gpu_memory_used_bytes_by_namespace{namespace=~\"$namespace\"}[$__range]) / clamp_min(avg_over_time(accelerator_gpu_memory_allocated_bytes_by_namespace{namespace=~\"$namespace\"}[$__range]), 1)", "format": "table", "instant": true, "refId": "VramPct" }
+          ],
+          "title": "Tenant Efficiency & Rightsizing Candidates ($__range)",
+          "transformations": [
+            { "id": "merge", "options": {} },
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "type": "table"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Top 15 pods by instantaneous idle GPU rate (Tier 1 allocated minus profiler-utilized per device).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 14, "x": 0, "y": 35 },
+          "id": 17,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "topk(15, sum by (namespace, pod, modelName) (clamp_min(accelerator_gpu_hours_allocated{namespace=~\"$namespace\", modelName=~\"$gpu_model\", node=~\"$node\"} - on (namespace, pod, modelName, UUID, gpu, hostname, node) accelerator_gpu_hours_utilized{namespace=~\"$namespace\", modelName=~\"$gpu_model\", node=~\"$node\"}, 0)))", "legendFormat": "{{namespace}}/{{pod}} ({{modelName}})", "refId": "A" }
+          ],
+          "title": "Top Idle GPU Workloads (Pod Idle GPU Rate)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Devices with multiple simultaneous attributed assignments in Shape 7 (time-slicing indicator; MIG Shape 8 is deferred).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 10, "x": 14, "y": 35 },
+          "id": 18,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "list", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_device{namespace=~\"$namespace\", modelName=~\"$gpu_model\"} > 1", "legendFormat": "{{namespace}} / {{modelName}} ({{UUID}})", "refId": "A" }
+          ],
+          "title": "Time-Sliced / Shared GPUs (Device Assignments > 1)",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": true,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 },
+          "id": 19,
+          "panels": [
+            {
+              "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+              "description": "Highest device temperature per node and GPU family.",
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      { "color": "green", "value": null },
+                      { "color": "orange", "value": 75 },
+                      { "color": "red", "value": 85 }
+                    ]
+                  },
+                  "unit": "celsius"
+                },
+                "overrides": []
+              },
+              "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
+              "id": 20,
+              "targets": [
+                { "expr": "max by (node, modelName) (accelerator_temperature_celsius{node=~\"$node\", modelName=~\"$gpu_model\"})", "legendFormat": "{{node}} ({{modelName}})", "refId": "A" }
+              ],
+              "title": "Max GPU Temperature by Node (C)",
+              "type": "timeseries"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+              "description": "Active non-idle clock throttle reasons, XID error codes, and double-bit volatile ECC increases.",
+              "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+              "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+              "id": 21,
+              "targets": [
+                { "expr": "sum by (node, reason) (accelerator_gpu_clock_throttle_reason{node=~\"$node\", modelName=~\"$gpu_model\", reason!=\"gpu_idle\"})", "legendFormat": "Throttle {{reason}} - {{node}}", "refId": "A" },
+                { "expr": "max by (node, gpu) (accelerator_gpu_xid_errors{node=~\"$node\", modelName=~\"$gpu_model\"} > 0)", "legendFormat": "XID code - {{node}} gpu {{gpu}}", "refId": "B" },
+                { "expr": "sum by (node, gpu) (increase(accelerator_gpu_ecc_dbe_volatile_total{node=~\"$node\", modelName=~\"$gpu_model\"}[$__rate_interval]) > 0)", "legendFormat": "DBE ECC - {{node}} gpu {{gpu}}", "refId": "C" }
+              ],
+              "title": "Clock Throttling, XID & Volatile DBE ECC Events",
+              "type": "timeseries"
+            }
+          ],
+          "title": "Hardware Health Context",
+          "type": "row"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["rhoai", "gpu-aas", "capacity", "efficiency", "dcgm"],
+      "templating": {
+        "list": [
+          {
+            "current": {},
+            "label": "Data Science Prometheus",
+            "name": "DS_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "current": {},
+            "label": "Cluster Prometheus",
+            "name": "DS_CLUSTER_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace, namespace)",
+            "includeAll": true,
+            "label": "Tenant (Namespace)",
+            "multi": true,
+            "name": "namespace",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace, namespace)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_utilization, modelName)",
+            "includeAll": true,
+            "label": "GPU Family",
+            "multi": true,
+            "name": "gpu_model",
+            "query": { "query": "label_values(accelerator_gpu_utilization, modelName)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_utilization, node)",
+            "includeAll": true,
+            "label": "Node",
+            "multi": true,
+            "name": "node",
+            "query": { "query": "label_values(accelerator_gpu_utilization, node)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          }
+        ]
+      },
+      "time": { "from": "now-1h", "to": "now" },
+      "timezone": "browser",
+      "title": "GPU-aaS Capacity & Efficiency",
+      "uid": "rhoai-gpu-aas-capacity-efficiency",
+      "version": 1
+    }

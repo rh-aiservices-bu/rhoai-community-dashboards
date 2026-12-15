@@ -1,0 +1,398 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: gpu-aas-tenant-showback-dashboard
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: "Custom Dashboards"
+  json: |
+    {
+      "__inputs": [
+        {
+          "name": "DS_PROMETHEUS",
+          "label": "Data Science Prometheus",
+          "description": "RHOAI Data Science Thanos Querier (data-science-prometheus-datasource)",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        }
+      ],
+      "annotations": {
+        "list": [
+          {
+            "builtIn": 1,
+            "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+            "enable": true,
+            "hide": true,
+            "iconColor": "rgba(0, 211, 255, 1)",
+            "name": "Annotations & Alerts",
+            "type": "dashboard"
+          }
+        ]
+      },
+      "description": "Multi-tenant GPU-hours, workload attribution, memory, power, energy, and parameterized showback cost from RHOAI GPU-aaS attribution metrics.",
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "title": "Tenant Showback Summary ($__range)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated allocated GPU-hours over $__range (Shape 2).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Allocated GPU-Hours",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated profiler-active GPU-hours over $__range (Shape 12).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Active GPU-Hours",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated profiler-confirmed idle GPU-hours over $__range (Shape 12).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Idle GPU-Hours",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Estimated allocated GPU cost using the GPU $/hr variable.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "currencyUSD" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+          "id": 5,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)) * $gpu_hourly_rate", "instant": true, "refId": "A" }
+          ],
+          "title": "Est. Allocated Cost",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Estimated idle GPU cost using the GPU $/hr variable.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "currencyUSD" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+          "id": 6,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 or vector(0)) * $gpu_hourly_rate", "instant": true, "refId": "A" }
+          ],
+          "title": "Est. Idle Waste Cost",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated GPU energy over $__range (Shape 14 watt-seconds / 3,600,000).",
+          "fieldConfig": { "defaults": { "decimals": 3, "unit": "kwatth" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+          "id": 7,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~\"$namespace\"}[$__range])) / 3600000 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "GPU Energy (kWh)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "CSV-exportable showback ledger by tenant namespace over $__range.",
+          "fieldConfig": {
+            "defaults": { "decimals": 2 },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Value #Alloc" }, "properties": [{ "id": "displayName", "value": "Allocated GPU-hrs" }] },
+              { "matcher": { "id": "byName", "options": "Value #Active" }, "properties": [{ "id": "displayName", "value": "Active GPU-hrs" }] },
+              { "matcher": { "id": "byName", "options": "Value #Idle" }, "properties": [{ "id": "displayName", "value": "Idle GPU-hrs" }] },
+              { "matcher": { "id": "byName", "options": "Value #Energy" }, "properties": [{ "id": "displayName", "value": "Energy (kWh)" }, { "id": "decimals", "value": 3 }, { "id": "unit", "value": "kwatth" }] },
+              { "matcher": { "id": "byName", "options": "Value #CostAlloc" }, "properties": [{ "id": "displayName", "value": "Est. Allocated Cost" }, { "id": "unit", "value": "currencyUSD" }] },
+              { "matcher": { "id": "byName", "options": "Value #CostIdle" }, "properties": [{ "id": "displayName", "value": "Est. Idle Cost" }, { "id": "unit", "value": "currencyUSD" }] }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 5 },
+          "id": 8,
+          "options": { "sortBy": [{ "desc": true, "displayName": "Allocated GPU-hrs" }] },
+          "targets": [
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Alloc" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Active" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "Idle" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~\"$namespace\"}[$__range])) / 3600000", "format": "table", "instant": true, "refId": "Energy" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 * $gpu_hourly_rate", "format": "table", "instant": true, "refId": "CostAlloc" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 * $gpu_hourly_rate", "format": "table", "instant": true, "refId": "CostIdle" }
+          ],
+          "title": "Tenant Showback Ledger ($__range)",
+          "transformations": [
+            { "id": "merge", "options": {} },
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "type": "table"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Instantaneous allocated GPUs per tenant over time (Shape 2).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 7, "w": 16, "x": 0, "y": 13 },
+          "id": 9,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "{{namespace}}", "refId": "A" }
+          ],
+          "title": "Allocated GPU Rate by Tenant",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Share of total allocated GPU-hours across selected tenants over $__range.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 7, "w": 8, "x": 16, "y": 13 },
+          "id": 10,
+          "options": { "displayLabels": ["percent"], "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] }, "pieType": "donut", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "instant": true, "legendFormat": "{{namespace}}", "refId": "A" }
+          ],
+          "title": "GPU-Hours Share by Tenant ($__range)",
+          "type": "piechart"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 20 },
+          "id": 11,
+          "title": "Workload Attribution (Type, Application, Served Model & Controller)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated GPU-hours by training and batch workload type over $__range.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 },
+          "id": 12,
+          "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum by (workload_type) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace_workload_type{namespace=~\"$namespace\", workload_type=~\"$workload_type\"}[$__range])) * 15 / 3600", "instant": true, "legendFormat": "{{workload_type}}", "refId": "A" }
+          ],
+          "title": "GPU-Hours by Workload Type ($__range)",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Allocated GPUs by application label over time (Shape 4).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 },
+          "id": 13,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_application{namespace=~\"$namespace\", application=~\"$application\"}", "legendFormat": "{{namespace}} / {{application}}", "refId": "A" }
+          ],
+          "title": "GPU Allocation Rate by Application (Shape 4)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Allocated GPUs by KServe InferenceService or LLMInferenceService (Shape 5).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 29 },
+          "id": 14,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\", served_model=~\"$served_model\"}", "legendFormat": "{{namespace}} / {{served_model}}", "refId": "A" }
+          ],
+          "title": "GPU Allocation Rate by Served Model (Shape 5)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Top 15 Kubernetes controller owners (e.g. TrainJob, PyTorchJob, Job, ReplicaSet) joined via accelerator_pod_owner.",
+          "fieldConfig": {
+            "defaults": { "decimals": 2 },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Value #Gpus" }, "properties": [{ "id": "displayName", "value": "Allocated GPUs" }] },
+              { "matcher": { "id": "byName", "options": "Value #RateCost" }, "properties": [{ "id": "displayName", "value": "Est. Run Rate ($/hr)" }, { "id": "unit", "value": "currencyUSD" }] }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 29 },
+          "id": 15,
+          "options": { "sortBy": [{ "desc": true, "displayName": "Allocated GPUs" }] },
+          "targets": [
+            { "expr": "topk(15, sum by (namespace, owner_kind, owner_name) (accelerator_gpu_hours_allocated{namespace=~\"$namespace\"} * on (namespace, pod) group_left (owner_kind, owner_name) accelerator_pod_owner{namespace=~\"$namespace\"}))", "format": "table", "instant": true, "refId": "Gpus" },
+            { "expr": "topk(15, sum by (namespace, owner_kind, owner_name) (accelerator_gpu_hours_allocated{namespace=~\"$namespace\"} * on (namespace, pod) group_left (owner_kind, owner_name) accelerator_pod_owner{namespace=~\"$namespace\"}) * $gpu_hourly_rate)", "format": "table", "instant": true, "refId": "RateCost" }
+          ],
+          "title": "Top Workload Controllers & Est. Hourly Run Rate",
+          "transformations": [
+            { "id": "merge", "options": {} },
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "type": "table"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 37 },
+          "id": 16,
+          "title": "Tenant Memory, Power & Energy Footprint",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Point-in-time framebuffer capacity and usage gauges per tenant (Shape 13).",
+          "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 38 },
+          "id": 17,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_memory_allocated_bytes_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "Allocated - {{namespace}}", "refId": "A" },
+            { "expr": "accelerator_gpu_memory_used_bytes_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "Used - {{namespace}}", "refId": "B" }
+          ],
+          "title": "GPU Memory Allocated vs. Used by Tenant (Shape 13)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Instantaneous GPU power draw summed per tenant namespace (Shape 14).",
+          "fieldConfig": { "defaults": { "unit": "watt" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 38 },
+          "id": 18,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_power_usage_watts_by_namespace{namespace=~\"$namespace\"}", "legendFormat": "{{namespace}}", "refId": "A" }
+          ],
+          "title": "GPU Power Draw by Tenant (W, Shape 14)",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": true,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 46 },
+          "id": 19,
+          "panels": [
+            {
+              "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+              "description": "Integrated GPU-hours by tenant, GPU family, and device UUID over $__range (Shape 7).",
+              "fieldConfig": {
+                "defaults": { "decimals": 2 },
+                "overrides": [
+                  { "matcher": { "id": "byName", "options": "Value" }, "properties": [{ "id": "displayName", "value": "Allocated GPU-hrs" }] }
+                ]
+              },
+              "gridPos": { "h": 8, "w": 24, "x": 0, "y": 47 },
+              "id": 20,
+              "options": { "sortBy": [{ "desc": true, "displayName": "Allocated GPU-hrs" }] },
+              "targets": [
+                { "expr": "sum by (namespace, modelName, UUID) (sum_over_time(accelerator_gpu_hours_allocated_by_device{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "A" }
+              ],
+              "title": "Device-Level GPU-Hours Audit ($__range, Shape 7)",
+              "transformations": [
+                { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+              ],
+              "type": "table"
+            }
+          ],
+          "title": "Device-Level Attribution Audit (Shape 7)",
+          "type": "row"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["rhoai", "gpu-aas", "showback", "finops", "multi-tenancy"],
+      "templating": {
+        "list": [
+          {
+            "current": {},
+            "label": "Data Science Prometheus",
+            "name": "DS_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace, namespace)",
+            "includeAll": true,
+            "label": "Tenant (Namespace)",
+            "multi": true,
+            "name": "namespace",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace, namespace)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_application{namespace=~\"$namespace\"}, application)",
+            "includeAll": true,
+            "label": "Application",
+            "multi": true,
+            "name": "application",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_application{namespace=~\"$namespace\"}, application)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}, served_model)",
+            "includeAll": true,
+            "label": "Served Model",
+            "multi": true,
+            "name": "served_model",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}, served_model)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace_workload_type{namespace=~\"$namespace\"}, workload_type)",
+            "includeAll": true,
+            "label": "Workload Type",
+            "multi": true,
+            "name": "workload_type",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace_workload_type{namespace=~\"$namespace\"}, workload_type)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "current": { "selected": true, "text": "0", "value": "0" },
+            "description": "Blended hourly cost per GPU (USD, plain number). Defaults to 0.",
+            "label": "GPU $/hr",
+            "name": "gpu_hourly_rate",
+            "query": "0",
+            "type": "textbox"
+          }
+        ]
+      },
+      "time": { "from": "now-1h", "to": "now" },
+      "timezone": "browser",
+      "title": "GPU-aaS Tenant Showback",
+      "uid": "rhoai-gpu-aas-tenant-showback",
+      "version": 1
+    }

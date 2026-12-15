@@ -1,0 +1,7 @@
+title: "GPU-aaS Tenant Showback"
+summary: >-
+  Multi-tenant GPU-hours, workload type, application, served model, training owner, memory, energy,
+  and parameterized showback cost using namespace-scoped RHOAI GPU-aaS metrics.
+audience: FinOps teams, platform owners, and project leads tracking tenant GPU consumption and showback
+maintainer: suhasvkashyap
+rhoai: "3.6"

@@ -1,0 +1,272 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: gpu-aas-inference-economics-dashboard
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: "Custom Dashboards"
+  json: |
+    {
+      "__inputs": [
+        {
+          "name": "DS_PROMETHEUS",
+          "label": "Data Science Prometheus",
+          "description": "RHOAI Data Science Thanos Querier (data-science-prometheus-datasource)",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        }
+      ],
+      "annotations": {
+        "list": [
+          {
+            "builtIn": 1,
+            "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+            "enable": true,
+            "hide": true,
+            "iconColor": "rgba(0, 211, 255, 1)",
+            "name": "Annotations & Alerts",
+            "type": "dashboard"
+          }
+        ]
+      },
+      "description": "Inference tokens/s per GPU, GPU-hours and energy (Wh) per million tokens, estimated unit GPU cost, and active compute per kilowatt by GPU family.",
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "title": "Inference Efficiency & Unit Economics ($__range)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Aggregate vLLM output token generation rate divided by allocated served-model GPUs.",
+          "fieldConfig": { "defaults": { "decimals": 1, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(rate(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__rate_interval])) / (sum(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}) > 0)", "refId": "A" }
+          ],
+          "title": "Output Tokens/s per GPU",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated served-model GPU-hours per million output tokens over $__range.",
+          "fieldConfig": { "defaults": { "decimals": 3, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}[$__range])) * 15 / 3600) / ((sum(increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "instant": true, "refId": "A" }
+          ],
+          "title": "GPU-Hours / 1M Output Tokens",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Estimated GPU cost per million output tokens at the configured GPU $/hr rate.",
+          "fieldConfig": { "defaults": { "decimals": 4, "unit": "currencyUSD" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 * $gpu_hourly_rate) / ((sum(increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Est. GPU Cost / 1M Output Tokens",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Namespace GPU energy (Wh, Shape 14) per million output tokens over $__range.",
+          "fieldConfig": { "defaults": { "decimals": 1, "unit": "watth" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+          "id": 5,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "(sum(sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~\"$namespace\"}[$__range])) / 3600) / ((sum(increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Energy (Wh) / 1M Output Tokens",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Comparative inference economics and energy intensity per namespace over $__range.",
+          "fieldConfig": {
+            "defaults": { "decimals": 3 },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Value #OutTokM" }, "properties": [{ "id": "displayName", "value": "Output Tokens (M)" }] },
+              { "matcher": { "id": "byName", "options": "Value #TotTokM" }, "properties": [{ "id": "displayName", "value": "Total Tokens (M)" }] },
+              { "matcher": { "id": "byName", "options": "Value #GpuHrs" }, "properties": [{ "id": "displayName", "value": "Inference GPU-hrs" }, { "id": "decimals", "value": 2 }] },
+              { "matcher": { "id": "byName", "options": "Value #HrsPerM" }, "properties": [{ "id": "displayName", "value": "GPU-hrs / 1M Out Tok" }] },
+              { "matcher": { "id": "byName", "options": "Value #WhPerM" }, "properties": [{ "id": "displayName", "value": "Wh / 1M Out Tok" }, { "id": "decimals", "value": 1 }, { "id": "unit", "value": "watth" }] },
+              { "matcher": { "id": "byName", "options": "Value #CostPerM" }, "properties": [{ "id": "displayName", "value": "Est. Cost / 1M Out Tok" }, { "id": "decimals", "value": 4 }, { "id": "unit", "value": "currencyUSD" }] }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 5 },
+          "id": 6,
+          "options": { "sortBy": [{ "desc": true, "displayName": "GPU-hrs / 1M Out Tok" }] },
+          "targets": [
+            { "expr": "sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6", "format": "table", "instant": true, "refId": "OutTokM" },
+            { "expr": "(sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) + sum by (namespace) (increase(vllm:prompt_tokens_total{namespace=~\"$namespace\"}[$__range]))) / 1e6", "format": "table", "instant": true, "refId": "TotTokM" },
+            { "expr": "sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "GpuHrs" },
+            { "expr": "(sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}[$__range])) * 15 / 3600) / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "format": "table", "instant": true, "refId": "HrsPerM" },
+            { "expr": "(sum by (namespace) (sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~\"$namespace\"}[$__range])) / 3600) / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "format": "table", "instant": true, "refId": "WhPerM" },
+            { "expr": "(sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}[$__range])) * 15 / 3600 * $gpu_hourly_rate) / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__range])) / 1e6) > 0)", "format": "table", "instant": true, "refId": "CostPerM" }
+          ],
+          "title": "Inference Economics & Energy by Namespace ($__range)",
+          "transformations": [
+            { "id": "merge", "options": {} },
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "type": "table"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Real-time output token generation rate per allocated served-model GPU.",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+          "id": 7,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "sum by (namespace) (rate(vllm:generation_tokens_total{namespace=~\"$namespace\"}[$__rate_interval])) / (sum by (namespace) (accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}) > 0)", "legendFormat": "{{namespace}}", "refId": "A" }
+          ],
+          "title": "Output Tokens/s per Inference GPU by Namespace",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Instantaneous GPU allocation rate per KServe InferenceService / LLMInferenceService (Shape 5).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+          "id": 8,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\", served_model=~\"$served_model\"}", "legendFormat": "{{namespace}} / {{served_model}}", "refId": "A" }
+          ],
+          "title": "Allocated GPUs by Served Model (Shape 5)",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 21 },
+          "id": 9,
+          "title": "Sustainability & Hardware Performance per Watt",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Active GPU-equivalents per kilowatt of power draw across GPU families.",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 10, "x": 0, "y": 22 },
+          "id": 10,
+          "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum by (modelName) (accelerator_gpu_hours_utilized{modelName=~\"$gpu_model\"}) / ((sum by (modelName) (accelerator_gpu_power_usage_watts{modelName=~\"$gpu_model\"}) / 1000) > 0)", "instant": true, "legendFormat": "{{modelName}}", "refId": "A" }
+          ],
+          "title": "Active Compute per kW by GPU Family (Active GPUs / kW)",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Mean power draw (W, left axis) vs. mean active compute utilization (%, right axis) by GPU family.",
+          "fieldConfig": {
+            "defaults": { "unit": "watt" },
+            "overrides": [
+              {
+                "matcher": { "id": "byRegexp", "options": "^Active Util.*" },
+                "properties": [
+                  { "id": "unit", "value": "percent" },
+                  { "id": "custom.axisPlacement", "value": "right" },
+                  { "id": "min", "value": 0 },
+                  { "id": "max", "value": 100 }
+                ]
+              }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 14, "x": 10, "y": 22 },
+          "id": 11,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "avg by (modelName) (accelerator_gpu_power_usage_watts{modelName=~\"$gpu_model\"})", "legendFormat": "Power (W) - {{modelName}}", "refId": "A" },
+            { "expr": "100 * avg by (modelName) (accelerator_gpu_hours_utilized{modelName=~\"$gpu_model\"})", "legendFormat": "Active Util (%) - {{modelName}}", "refId": "B" }
+          ],
+          "title": "Avg Power (W) vs. Active Utilization (%) by GPU Family",
+          "type": "timeseries"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["rhoai", "gpu-aas", "inference", "sustainability", "energy", "vllm"],
+      "templating": {
+        "list": [
+          {
+            "current": {},
+            "label": "Data Science Prometheus",
+            "name": "DS_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_served_model, namespace)",
+            "includeAll": true,
+            "label": "Inference Namespace",
+            "multi": true,
+            "name": "namespace",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_served_model, namespace)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}, served_model)",
+            "includeAll": true,
+            "label": "Served Model",
+            "multi": true,
+            "name": "served_model",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_served_model{namespace=~\"$namespace\"}, served_model)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_power_usage_watts, modelName)",
+            "includeAll": true,
+            "label": "GPU Family",
+            "multi": true,
+            "name": "gpu_model",
+            "query": { "query": "label_values(accelerator_gpu_power_usage_watts, modelName)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "current": { "selected": true, "text": "0", "value": "0" },
+            "description": "Blended hourly cost per GPU (USD, plain number). Defaults to 0.",
+            "label": "GPU $/hr",
+            "name": "gpu_hourly_rate",
+            "query": "0",
+            "type": "textbox"
+          }
+        ]
+      },
+      "time": { "from": "now-1h", "to": "now" },
+      "timezone": "browser",
+      "title": "GPU-aaS Inference Economics & Energy",
+      "uid": "rhoai-gpu-aas-inference-economics",
+      "version": 1
+    }

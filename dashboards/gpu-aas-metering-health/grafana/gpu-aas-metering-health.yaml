@@ -1,0 +1,310 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: gpu-aas-metering-health-dashboard
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: "Custom Dashboards"
+  json: |
+    {
+      "__inputs": [
+        {
+          "name": "DS_PROMETHEUS",
+          "label": "Data Science Prometheus",
+          "description": "RHOAI Data Science Thanos Querier (data-science-prometheus-datasource)",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        }
+      ],
+      "annotations": {
+        "list": [
+          {
+            "builtIn": 1,
+            "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+            "enable": true,
+            "hide": true,
+            "iconColor": "rgba(0, 211, 255, 1)",
+            "name": "Annotations & Alerts",
+            "type": "dashboard"
+          }
+        ]
+      },
+      "description": "DCGM scrape health, missing telemetry percentage, profiler and attribution completeness across billing shapes, and time-sliced GPU reconciliation.",
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "title": "DCGM Scrape Health & Missing Telemetry",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Active built-in DCGM scrape targets across selected nodes.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(accelerator_dcgm_scrape_up{node=~\"$node\"}) or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "DCGM Scrape Targets Up",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Lowest 3-minute DCGM scrape availability across selected nodes.",
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "orange", "value": 95 },
+                  { "color": "green", "value": 99 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * min(accelerator_dcgm_scrape_availability{node=~\"$node\"})", "refId": "A" }
+          ],
+          "title": "Min 3m Scrape Availability (%)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Approximate missing DCGM scrape fraction over the last 3 minutes.",
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 1 },
+                  { "color": "red", "value": 5 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (1 - avg(accelerator_dcgm_scrape_availability{node=~\"$node\"}))", "refId": "A" }
+          ],
+          "title": "Missing Telemetry (%)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Share of cluster allocated GPUs covered by DCGM profiling (Shape 12 active + idle / Shape 3).",
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 1,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "orange", "value": 80 },
+                  { "color": "green", "value": 98 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+          "id": 5,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (((sum(accelerator_gpu_hours_active_by_namespace) or vector(0)) + (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0))) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "refId": "A" }
+          ],
+          "title": "Profiler Coverage (%)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Rolling 3-minute scrape availability per node and component.",
+          "fieldConfig": {
+            "defaults": {
+              "max": 100,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "red", "value": null },
+                  { "color": "orange", "value": 95 },
+                  { "color": "green", "value": 99 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+          "id": 6,
+          "options": { "legend": { "calcs": ["lastNotNull", "min"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "100 * accelerator_dcgm_scrape_availability{node=~\"$node\"}", "legendFormat": "{{node}} ({{component}})", "refId": "A" }
+          ],
+          "title": "DCGM Scrape Availability by Node (%, 3m rolling)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Per-instance scrape state (1 = up, 0 = down) to catch individual collector replica failures.",
+          "fieldConfig": { "defaults": { "max": 1, "min": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+          "id": 7,
+          "options": { "legend": { "calcs": ["lastNotNull", "min"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_dcgm_scrape_up{node=~\"$node\"}", "legendFormat": "{{node}} / {{component}} ({{instance}})", "refId": "A" }
+          ],
+          "title": "DCGM Scrape Up by Node & Instance",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+          "id": 8,
+          "title": "Attribution Completeness Audit (Cluster-Wide Shapes)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Current attribution completeness percentage across every delivered billing dimension relative to Shape 3 cluster total.",
+          "fieldConfig": {
+            "defaults": {
+              "max": 100,
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "orange", "value": null },
+                  { "color": "green", "value": 80 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 8, "w": 10, "x": 0, "y": 14 },
+          "id": 9,
+          "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (((sum(accelerator_gpu_hours_active_by_namespace) or vector(0)) + (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0))) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "Profiler (Shape 12)", "refId": "A" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_application) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "Application (Shape 4)", "refId": "B" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_served_model) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "Served Model (Shape 5)", "refId": "C" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_cohort) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "Kueue Cohort (Shape 9)", "refId": "D" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_gpu_tier) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "GPU Tier (Shape 10)", "refId": "E" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_workload_type) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "instant": true, "legendFormat": "Workload Type", "refId": "F" }
+          ],
+          "title": "Current Attribution Completeness by Shape (%)",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Attribution completeness over time for each billing dimension.",
+          "fieldConfig": { "defaults": { "max": 100, "min": 0, "unit": "percent" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 14, "x": 10, "y": 14 },
+          "id": 10,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "100 * (((sum(accelerator_gpu_hours_active_by_namespace) or vector(0)) + (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0))) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "Profiler (Shape 12)", "refId": "A" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_application) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "Application (Shape 4)", "refId": "B" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_served_model) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "Served Model (Shape 5)", "refId": "C" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_cohort) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "Kueue Cohort (Shape 9)", "refId": "D" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_gpu_tier) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "GPU Tier (Shape 10)", "refId": "E" },
+            { "expr": "100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_workload_type) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))", "legendFormat": "Workload Type", "refId": "F" }
+          ],
+          "title": "Attribution Completeness Trends (%)",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+          "id": 11,
+          "title": "Device Reconciliation & Time-Slicing Risk",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Compares distinct physical DCGM devices against trusted workload-attributed GPUs on selected nodes.",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+          "id": 12,
+          "options": { "legend": { "calcs": ["lastNotNull", "min", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "count(count by (node, gpu) (accelerator_gpu_utilization{node=~\"$node\"}))", "legendFormat": "Observed Physical GPUs", "refId": "A" },
+            { "expr": "sum(accelerator_gpu_hours_allocated{node=~\"$node\"}) or vector(0)", "legendFormat": "Trusted Attributed GPUs", "refId": "B" }
+          ],
+          "title": "Observed Physical GPUs vs. Trusted Attributed GPUs",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Devices with additive simultaneous assignments in Shape 7 (time-slicing exposure).",
+          "fieldConfig": { "defaults": { "decimals": 2 }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+          "id": 13,
+          "options": { "sortBy": [{ "desc": true, "displayName": "Value" }] },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_device > 1", "format": "table", "instant": true, "refId": "A" }
+          ],
+          "title": "Time-Sliced / Multi-Assigned Devices (Shape 7 > 1)",
+          "transformations": [
+            { "id": "organize", "options": { "excludeByName": { "Time": true, "__name__": true } } }
+          ],
+          "type": "table"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["rhoai", "gpu-aas", "metering", "scrape-health", "billing"],
+      "templating": {
+        "list": [
+          {
+            "current": {},
+            "label": "Data Science Prometheus",
+            "name": "DS_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_dcgm_scrape_availability, node)",
+            "includeAll": true,
+            "label": "Node",
+            "multi": true,
+            "name": "node",
+            "query": { "query": "label_values(accelerator_dcgm_scrape_availability, node)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          }
+        ]
+      },
+      "time": { "from": "now-3h", "to": "now" },
+      "timezone": "browser",
+      "title": "GPU-aaS Metering Health",
+      "uid": "rhoai-gpu-aas-metering-health",
+      "version": 1
+    }

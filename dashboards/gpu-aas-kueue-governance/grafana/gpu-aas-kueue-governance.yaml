@@ -1,0 +1,313 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: gpu-aas-kueue-governance-dashboard
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: "Custom Dashboards"
+  json: |
+    {
+      "__inputs": [
+        {
+          "name": "DS_PROMETHEUS",
+          "label": "Data Science Prometheus",
+          "description": "RHOAI Data Science Thanos Querier (data-science-prometheus-datasource)",
+          "type": "datasource",
+          "pluginId": "prometheus",
+          "pluginName": "Prometheus"
+        }
+      ],
+      "annotations": {
+        "list": [
+          {
+            "builtIn": 1,
+            "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+            "enable": true,
+            "hide": true,
+            "iconColor": "rgba(0, 211, 255, 1)",
+            "name": "Annotations & Alerts",
+            "type": "dashboard"
+          }
+        ]
+      },
+      "description": "Kueue GPU quota utilization, per-flavor borrowing and lending headroom, beyond-quota tenant GPU-hours, Cohort and ResourceFlavor tier attribution, and unadmitted workload backlog.",
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 1,
+          "title": "Quota Utilization, Borrowing & Lending",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Total nominal nvidia.com/gpu quota across selected filters.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
+          "id": 2,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Nominal GPU Quota",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Current Kueue ClusterQueue nvidia.com/gpu usage.",
+          "fieldConfig": { "defaults": { "decimals": 0, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
+          "id": 3,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(kueue_cluster_queue_resource_usage{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) or vector(0)", "refId": "A" }
+          ],
+          "title": "Kueue GPU Usage",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Per-flavor excess above nominal quota summed across selected ClusterQueues.",
+          "fieldConfig": { "defaults": { "decimals": 1, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
+          "id": 4,
+          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(clamp_min(sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}), 0)) or vector(0)", "refId": "A" }
+          ],
+          "title": "Active Borrowed GPUs",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated tenant beyond-quota GPU-hours over $__range (Shape 11).",
+          "fieldConfig": { "defaults": { "decimals": 2, "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
+          "id": 5,
+          "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "sum(sum_over_time(accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~\"$namespace\", label_kueue_x_k8s_io_cluster_queue_name=~\"$cluster_queue\"}[$__range])) * 15 / 3600 or vector(0)", "instant": true, "refId": "A" }
+          ],
+          "title": "Beyond-Quota GPU-Hours ($__range)",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Current quota utilization % per ClusterQueue. Values above 100% indicate active borrowing.",
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  { "color": "green", "value": null },
+                  { "color": "orange", "value": 85 },
+                  { "color": "red", "value": 100 }
+                ]
+              },
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 8, "w": 10, "x": 0, "y": 5 },
+          "id": 6,
+          "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] } },
+          "targets": [
+            { "expr": "100 * (sum by (cluster_queue) (kueue_cluster_queue_resource_usage{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) / clamp_min(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}), 1e-9))", "instant": true, "legendFormat": "{{cluster_queue}}", "refId": "A" }
+          ],
+          "title": "Current GPU Quota Utilization % by ClusterQueue",
+          "type": "bargauge"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Per-flavor excess above nominal quota (borrowing) alongside unused nominal quota (lending capacity).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 14, "x": 10, "y": 5 },
+          "id": 7,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "sum by (cluster_queue) (clamp_min(sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}), 0))", "legendFormat": "Borrowing - {{cluster_queue}}", "refId": "A" },
+            { "expr": "sum by (cluster_queue) (clamp_min(sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}) - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource=\"nvidia.com/gpu\", cluster_queue=~\"$cluster_queue\", cohort=~\"$cohort\", flavor=~\"$gpu_tier\"}), 0))", "legendFormat": "Lending Headroom - {{cluster_queue}}", "refId": "B" }
+          ],
+          "title": "Borrowing vs. Lending Headroom Trends (GPUs)",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 },
+          "id": 8,
+          "title": "Beyond-Quota Attribution (Shape 11)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Instantaneous beyond-quota GPU rate by tenant and ClusterQueue (Shape 11).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 14, "x": 0, "y": 14 },
+          "id": 9,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~\"$namespace\", label_kueue_x_k8s_io_cluster_queue_name=~\"$cluster_queue\"}", "legendFormat": "{{namespace}} ({{label_kueue_x_k8s_io_cluster_queue_name}})", "refId": "A" }
+          ],
+          "title": "Beyond-Quota GPU Rate by Tenant & ClusterQueue",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Integrated beyond-quota GPU-hours per tenant and ClusterQueue over $__range.",
+          "fieldConfig": {
+            "defaults": { "decimals": 2 },
+            "overrides": [
+              { "matcher": { "id": "byName", "options": "Value" }, "properties": [{ "id": "displayName", "value": "Beyond-Quota GPU-hrs" }] }
+            ]
+          },
+          "gridPos": { "h": 8, "w": 10, "x": 14, "y": 14 },
+          "id": 10,
+          "options": { "sortBy": [{ "desc": true, "displayName": "Beyond-Quota GPU-hrs" }] },
+          "targets": [
+            { "expr": "sum by (namespace, label_kueue_x_k8s_io_cluster_queue_name) (sum_over_time(accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~\"$namespace\", label_kueue_x_k8s_io_cluster_queue_name=~\"$cluster_queue\"}[$__range])) * 15 / 3600", "format": "table", "instant": true, "refId": "A" }
+          ],
+          "title": "Beyond-Quota GPU-Hours by Tenant ($__range)",
+          "transformations": [
+            { "id": "organize", "options": { "excludeByName": { "Time": true } } }
+          ],
+          "type": "table"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+          "id": 11,
+          "title": "Cohort, ResourceFlavor Tier & Queue Breakdown (Shapes 9 & 10)",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Allocated GPUs attributed to each tenant and Kueue Cohort (Shape 9).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+          "id": 12,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_namespace_cohort{namespace=~\"$namespace\", cohort=~\"$cohort\"}", "legendFormat": "{{cohort}} / {{namespace}}", "refId": "A" }
+          ],
+          "title": "Allocated GPU Rate by Kueue Cohort (Shape 9)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Allocated GPUs grouped by tenant and Kueue ResourceFlavor (Shape 10).",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+          "id": 13,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_namespace_gpu_tier{namespace=~\"$namespace\", gpu_tier=~\"$gpu_tier\"}", "legendFormat": "{{gpu_tier}} / {{namespace}}", "refId": "A" }
+          ],
+          "title": "Allocated GPU Rate by GPU Tier / ResourceFlavor (Shape 10)",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Kueue-enriched tenant GPU allocation rate by ClusterQueue.",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
+          "id": 14,
+          "options": { "legend": { "calcs": ["lastNotNull", "mean"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "accelerator_gpu_hours_allocated_by_namespace_queue{namespace=~\"$namespace\", label_kueue_x_k8s_io_cluster_queue_name=~\"$cluster_queue\"}", "legendFormat": "{{namespace}} / {{label_kueue_x_k8s_io_cluster_queue_name}}", "refId": "A" }
+          ],
+          "title": "Allocated GPU Rate by Namespace & ClusterQueue",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "description": "Federated Kueue unadmitted workload backlog waiting for admission.",
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
+          "id": 15,
+          "options": { "legend": { "calcs": ["lastNotNull", "max"], "displayMode": "table", "placement": "bottom" } },
+          "targets": [
+            { "expr": "sum by (namespace, name, cluster_queue) (kueue_local_queue_unadmitted_workloads{namespace=~\"$namespace\", cluster_queue=~\"$cluster_queue\"})", "legendFormat": "{{namespace}}/{{name}} -> {{cluster_queue}}", "refId": "A" }
+          ],
+          "title": "Unadmitted Workloads by LocalQueue & ClusterQueue",
+          "type": "timeseries"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["rhoai", "gpu-aas", "kueue", "quota", "governance"],
+      "templating": {
+        "list": [
+          {
+            "current": {},
+            "label": "Data Science Prometheus",
+            "name": "DS_PROMETHEUS",
+            "query": "prometheus",
+            "refresh": 1,
+            "type": "datasource"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace_cohort, cohort)",
+            "includeAll": true,
+            "label": "Cohort",
+            "multi": true,
+            "name": "cohort",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace_cohort, cohort)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace_queue, label_kueue_x_k8s_io_cluster_queue_name)",
+            "includeAll": true,
+            "label": "ClusterQueue",
+            "multi": true,
+            "name": "cluster_queue",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace_queue, label_kueue_x_k8s_io_cluster_queue_name)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace_gpu_tier, gpu_tier)",
+            "includeAll": true,
+            "label": "GPU Tier (ResourceFlavor)",
+            "multi": true,
+            "name": "gpu_tier",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace_gpu_tier, gpu_tier)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          },
+          {
+            "allValue": ".*",
+            "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+            "definition": "label_values(accelerator_gpu_hours_allocated_by_namespace_queue, namespace)",
+            "includeAll": true,
+            "label": "Tenant (Namespace)",
+            "multi": true,
+            "name": "namespace",
+            "query": { "query": "label_values(accelerator_gpu_hours_allocated_by_namespace_queue, namespace)", "refId": "StandardVariableQuery" },
+            "refresh": 2,
+            "sort": 1,
+            "type": "query"
+          }
+        ]
+      },
+      "time": { "from": "now-1h", "to": "now" },
+      "timezone": "browser",
+      "title": "GPU-aaS Kueue Governance",
+      "uid": "rhoai-gpu-aas-kueue-governance",
+      "version": 1
+    }

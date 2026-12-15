@@ -1,0 +1,7 @@
+title: "GPU-aaS Kueue Governance"
+summary: >-
+  Kueue GPU quota utilization, borrowing and lending headroom, beyond-quota tenant GPU-hours,
+  Cohort and ResourceFlavor tier attribution, and unadmitted workload backlog.
+audience: Cluster administrators and capacity governance leads operating Kueue GPU queues
+maintainer: suhasvkashyap
+rhoai: "3.6"

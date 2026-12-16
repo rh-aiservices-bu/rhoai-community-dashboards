@@ -1,0 +1,7 @@
+title: "GPU-aaS Capacity & Efficiency"
+summary: >-
+  Cluster GPU capacity, allocation vs. active utilization, sustained idle GPU-hours, VRAM saturation,
+  time-slicing detection, and hardware health from RHOAI GPU-aaS attribution metrics.
+audience: Infrastructure engineers and cluster administrators managing GPU capacity and reclamation
+maintainer: suhasvkashyap
+rhoai: "3.6"

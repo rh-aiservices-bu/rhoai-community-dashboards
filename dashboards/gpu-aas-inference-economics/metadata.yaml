@@ -1,0 +1,7 @@
+title: "GPU-aaS Inference Economics & Energy"
+summary: >-
+  Inference throughput per GPU, GPU-hours and energy (Wh) per million tokens, estimated unit GPU
+  cost, and active compute per kilowatt by GPU family using RHOAI GPU-aaS and vLLM metrics.
+audience: MLOps engineers, AI platform architects, and FinOps or sustainability leads
+maintainer: suhasvkashyap
+rhoai: "3.6"

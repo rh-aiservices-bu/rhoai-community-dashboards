@@ -1,0 +1,535 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: dashboard-99-gpu-aas-inference-economics-admin
+  namespace: redhat-ods-monitoring
+  labels:
+    platform.opendatahub.io/part-of: dashboard
+spec:
+  config:
+    display:
+      name: "[C] - GPU-aaS Inference Economics & Energy"
+      description: "Inference tokens/s per GPU, GPU-hours and energy (Wh) per million tokens, estimated unit GPU cost, and active compute per kilowatt by GPU family."
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display:
+            name: Inference Namespace
+            description: "Filter inference economics and energy panels by namespace."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: namespace
+              matchers:
+                - accelerator_gpu_hours_allocated_by_served_model
+      - kind: ListVariable
+        spec:
+          name: served_model
+          display:
+            name: Served Model
+            description: "Filter Shape 5 served-model GPU allocation panel."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: served_model
+              matchers:
+                - 'accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}'
+      - kind: ListVariable
+        spec:
+          name: gpu_model
+          display:
+            name: GPU Family
+            description: "Filter hardware performance-per-watt panels by DCGM modelName."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: modelName
+              matchers:
+                - accelerator_gpu_power_usage_watts
+      - kind: TextVariable
+        spec:
+          name: gpu_hourly_rate
+          value: "0"
+          display:
+            name: "GPU $/hr"
+            description: "Blended hourly cost per GPU (USD, plain number). Defaults to 0 so unit cost panels show $0 until configured."
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: "Inference Efficiency & Unit Economics ($__range)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/statTokPerSecPerGpu"
+              x: 0
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statGpuHrsPerMtok"
+              x: 6
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statCostPerMtok"
+              x: 12
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statWhPerMtok"
+              x: 18
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/inferenceEconomicsTable"
+              x: 0
+              "y": 5
+              width: 24
+              height: 8
+            - content:
+                $ref: "#/spec/panels/tokPerSecPerGpuTrend"
+              x: 0
+              "y": 13
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/servedModelAllocation"
+              x: 12
+              "y": 13
+              width: 12
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Sustainability & Hardware Performance per Watt"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/activeComputePerKw"
+              x: 0
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/avgPowerByFamily"
+              x: 12
+              "y": 0
+              width: 6
+              height: 8
+            - content:
+                $ref: "#/spec/panels/avgActiveUtilByFamily"
+              x: 18
+              "y": 0
+              width: 6
+              height: 8
+    panels:
+      statTokPerSecPerGpu:
+        kind: Panel
+        spec:
+          display:
+            name: "Output Tokens/s per GPU"
+            description: "Aggregate vLLM output token generation rate divided by allocated served-model GPUs across selected namespaces."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum(rate(vllm:generation_tokens_total{namespace=~"$namespace"}[$__rate_interval]))
+                      / (sum(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}) > 0)
+                    seriesNameFormat: "tok/s per GPU"
+      statGpuHrsPerMtok:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU-Hours / 1M Output Tokens"
+            description: "Integrated served-model GPU-hours divided by millions of output tokens generated over $__range."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 3
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum(sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}[$__range])) * 15 / 3600)
+                      / ((sum(increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "GPU-hrs / 1M tok"
+      statCostPerMtok:
+        kind: Panel
+        spec:
+          display:
+            name: "Est. GPU Cost / 1M Output Tokens"
+            description: "GPU-hours per million output tokens multiplied by the configured GPU $/hr rate over $__range."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: usd
+                decimalPlaces: 4
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum(sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}[$__range])) * 15 / 3600 * $gpu_hourly_rate)
+                      / ((sum(increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "$ / 1M tok"
+      statWhPerMtok:
+        kind: Panel
+        spec:
+          display:
+            name: "Energy (Wh) / 1M Output Tokens"
+            description: "Namespace GPU energy (Wh, Shape 14) divided by millions of output tokens generated over $__range."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum(sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~"$namespace"}[$__range])) / 3600)
+                      / ((sum(increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "Wh / 1M tok"
+      inferenceEconomicsTable:
+        kind: Panel
+        spec:
+          display:
+            name: "Inference Economics & Energy by Namespace ($__range)"
+            description: "Per-namespace output tokens (M), total tokens (M), inference GPU-hours, GPU-hrs/1M output tokens, energy (Wh/1M output tokens), and est. GPU cost/1M output tokens."
+          plugin:
+            kind: Table
+            spec:
+              transforms:
+                - kind: MergeIndexedColumns
+                  spec:
+                    column: namespace
+                - kind: JoinByColumnValue
+                  spec:
+                    columns:
+                      - namespace
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - hide: true
+                  name: name
+                - align: left
+                  enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 3
+                  header: Output Tokens (M)
+                  name: "value #1"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 3
+                  header: Total Tokens (M)
+                  name: "value #2"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 2
+                  header: Inference GPU-hrs
+                  name: "value #3"
+                - align: right
+                  enableSorting: true
+                  sort: desc
+                  format:
+                    unit: decimal
+                    decimalPlaces: 3
+                  header: GPU-hrs / 1M Out Tok
+                  name: "value #4"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 1
+                  header: Wh / 1M Out Tok
+                  name: "value #5"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: usd
+                    decimalPlaces: 4
+                  header: Est. Cost / 1M Out Tok
+                  name: "value #6"
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '(sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) + sum by (namespace) (increase(vllm:prompt_tokens_total{namespace=~"$namespace"}[$__range]))) / 1e6'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}[$__range])) * 15 / 3600'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}[$__range])) * 15 / 3600)
+                      / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum by (namespace) (sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~"$namespace"}[$__range])) / 3600)
+                      / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      (sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}[$__range])) * 15 / 3600 * $gpu_hourly_rate)
+                      / ((sum by (namespace) (increase(vllm:generation_tokens_total{namespace=~"$namespace"}[$__range])) / 1e6) > 0)
+                    seriesNameFormat: "{{namespace}}"
+      tokPerSecPerGpuTrend:
+        kind: Panel
+        spec:
+          display:
+            name: "Output Tokens/s per Inference GPU by Namespace"
+            description: "Real-time output token generation rate per allocated served-model GPU."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum by (namespace) (rate(vllm:generation_tokens_total{namespace=~"$namespace"}[$__rate_interval]))
+                      / (sum by (namespace) (accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}) > 0)
+                    seriesNameFormat: "{{namespace}}"
+      servedModelAllocation:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPUs by Served Model (Shape 5)"
+            description: "Instantaneous GPU allocation rate per KServe InferenceService / LLMInferenceService."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace", served_model=~"$served_model"}'
+                    seriesNameFormat: "{{namespace}} / {{served_model}}"
+      activeComputePerKw:
+        kind: Panel
+        spec:
+          display:
+            name: "Active Compute per Kilowatt by GPU Family (Active GPUs / kW)"
+            description: "Hardware compute efficiency per unit power across GPU families (Tier 1 profiler-active GPUs divided by kW draw)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum by (modelName) (accelerator_gpu_hours_utilized{modelName=~"$gpu_model"})
+                      / ((sum by (modelName) (accelerator_gpu_power_usage_watts{modelName=~"$gpu_model"}) / 1000) > 0)
+                    seriesNameFormat: "{{modelName}}"
+      avgPowerByFamily:
+        kind: Panel
+        spec:
+          display:
+            name: "Avg Power per GPU by Family (W)"
+            description: "Mean instantaneous wattage per attributed GPU device by GPU family."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'avg by (modelName) (accelerator_gpu_power_usage_watts{modelName=~"$gpu_model"})'
+                    seriesNameFormat: "{{modelName}}"
+      avgActiveUtilByFamily:
+        kind: Panel
+        spec:
+          display:
+            name: "Avg Active Engine Util by Family (%)"
+            description: "Mean profiler-active GPU compute percentage per attributed device by GPU family."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                format:
+                  unit: percent
+                min: 0
+                max: 100
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * avg by (modelName) (accelerator_gpu_hours_utilized{modelName=~"$gpu_model"})'
+                    seriesNameFormat: "{{modelName}}"

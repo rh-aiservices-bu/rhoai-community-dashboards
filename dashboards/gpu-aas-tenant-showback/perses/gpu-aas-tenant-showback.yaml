@@ -1,0 +1,722 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: dashboard-99-gpu-aas-tenant-showback
+  namespace: redhat-ods-monitoring
+  labels:
+    platform.opendatahub.io/part-of: dashboard
+spec:
+  config:
+    display:
+      name: "[C] - GPU-aaS Tenant Showback"
+      description: "Multi-tenant GPU-hours, workload attribution, memory, power, energy, and parameterized showback cost using namespace-scoped RHOAI GPU-aaS metrics."
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display:
+            name: Tenant (Namespace)
+            description: "Filter by tenant namespace."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: namespace
+              matchers:
+                - accelerator_gpu_hours_allocated_by_namespace
+      - kind: ListVariable
+        spec:
+          name: application
+          display:
+            name: Application
+            description: "Filter Shape 4 application attribution panel."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: application
+              matchers:
+                - 'accelerator_gpu_hours_allocated_by_application{namespace=~"$namespace"}'
+      - kind: ListVariable
+        spec:
+          name: served_model
+          display:
+            name: Served Model
+            description: "Filter Shape 5 KServe served-model attribution panel."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: served_model
+              matchers:
+                - 'accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace"}'
+      - kind: ListVariable
+        spec:
+          name: workload_type
+          display:
+            name: Workload Type
+            description: "Filter supplementary training/batch workload-type panel."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: workload_type
+              matchers:
+                - 'accelerator_gpu_hours_allocated_by_namespace_workload_type{namespace=~"$namespace"}'
+      - kind: TextVariable
+        spec:
+          name: gpu_hourly_rate
+          value: "0"
+          display:
+            name: "GPU $/hr"
+            description: "Blended hourly cost per GPU (USD, plain number). Defaults to 0 so cost panels show $0 until configured."
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: "Tenant Showback Summary ($__range)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/statAllocHours"
+              x: 0
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statActiveHours"
+              x: 4
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statIdleHours"
+              x: 8
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statEstAllocCost"
+              x: 12
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statEstIdleCost"
+              x: 16
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statEnergyKwh"
+              x: 20
+              "y": 0
+              width: 4
+              height: 5
+            - content:
+                $ref: "#/spec/panels/tenantShowbackTable"
+              x: 0
+              "y": 5
+              width: 24
+              height: 8
+            - content:
+                $ref: "#/spec/panels/gpuRateByTenant"
+              x: 0
+              "y": 13
+              width: 24
+              height: 7
+      - kind: Grid
+        spec:
+          display:
+            title: "Workload Attribution (Type, Application, Served Model & Controller)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/byWorkloadType"
+              x: 0
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/byApplication"
+              x: 12
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/byServedModel"
+              x: 0
+              "y": 8
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/byControllerOwner"
+              x: 12
+              "y": 8
+              width: 12
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Tenant Memory, Power & Energy Footprint"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/memoryByTenant"
+              x: 0
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/powerByTenant"
+              x: 12
+              "y": 0
+              width: 12
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Device-Level Attribution Audit (Shape 7)"
+            collapse:
+              open: false
+          items:
+            - content:
+                $ref: "#/spec/panels/byDevice"
+              x: 0
+              "y": 0
+              width: 24
+              height: 8
+    panels:
+      statAllocHours:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPU-Hours"
+            description: "Integrated allocated GPU-hours over $__range (Shape 2, 15s rule interval)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 or vector(0)'
+                    seriesNameFormat: "Allocated"
+      statActiveHours:
+        kind: Panel
+        spec:
+          display:
+            name: "Active GPU-Hours"
+            description: "Integrated profiler-active GPU-hours over $__range (Shape 12)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 or vector(0)'
+                    seriesNameFormat: "Active"
+      statIdleHours:
+        kind: Panel
+        spec:
+          display:
+            name: "Idle GPU-Hours"
+            description: "Integrated profiler-confirmed idle GPU-hours over $__range (Shape 12)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 or vector(0)'
+                    seriesNameFormat: "Idle"
+      statEstAllocCost:
+        kind: Panel
+        spec:
+          display:
+            name: "Est. Allocated Cost"
+            description: "Allocated GPU-hours multiplied by the user-supplied GPU $/hr rate."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: usd
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '(sum(sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 or vector(0)) * $gpu_hourly_rate'
+                    seriesNameFormat: "Allocated Cost"
+      statEstIdleCost:
+        kind: Panel
+        spec:
+          display:
+            name: "Est. Idle Waste Cost"
+            description: "Idle GPU-hours multiplied by the user-supplied GPU $/hr rate."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: usd
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '(sum(sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 or vector(0)) * $gpu_hourly_rate'
+                    seriesNameFormat: "Idle Cost"
+      statEnergyKwh:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Energy (kWh)"
+            description: "Integrated GPU energy consumption over $__range (Shape 14 watt-seconds / 3,600,000)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 3
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~"$namespace"}[$__range])) / 3600000 or vector(0)'
+                    seriesNameFormat: "Energy (kWh)"
+      tenantShowbackTable:
+        kind: Panel
+        spec:
+          display:
+            name: "Tenant Showback Ledger ($__range)"
+            description: "Per-tenant allocated, active, and idle GPU-hours, energy (kWh), and estimated USD costs at the configured GPU $/hr rate."
+          plugin:
+            kind: Table
+            spec:
+              transforms:
+                - kind: MergeIndexedColumns
+                  spec:
+                    column: namespace
+                - kind: JoinByColumnValue
+                  spec:
+                    columns:
+                      - namespace
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - hide: true
+                  name: name
+                - align: left
+                  enableSorting: true
+                  header: Tenant (Namespace)
+                  name: namespace
+                - align: right
+                  enableSorting: true
+                  sort: desc
+                  format:
+                    unit: decimal
+                    decimalPlaces: 2
+                  header: Allocated GPU-hrs
+                  name: "value #1"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 2
+                  header: Active GPU-hrs
+                  name: "value #2"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 2
+                  header: Idle GPU-hrs
+                  name: "value #3"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: decimal
+                    decimalPlaces: 3
+                  header: Energy (kWh)
+                  name: "value #4"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: usd
+                    decimalPlaces: 2
+                  header: Est. Allocated Cost
+                  name: "value #5"
+                - align: right
+                  enableSorting: true
+                  format:
+                    unit: usd
+                    decimalPlaces: 2
+                  header: Est. Idle Cost
+                  name: "value #6"
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_active_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_energy_watt_seconds_by_namespace{namespace=~"$namespace"}[$__range])) / 3600000'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_allocated_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 * $gpu_hourly_rate'
+                    seriesNameFormat: "{{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace) (sum_over_time(accelerator_gpu_hours_idle_by_namespace{namespace=~"$namespace"}[$__range])) * 15 / 3600 * $gpu_hourly_rate'
+                    seriesNameFormat: "{{namespace}}"
+      gpuRateByTenant:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPU Rate by Tenant"
+            description: "Instantaneous allocated GPUs per namespace over time (Shape 2)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_namespace{namespace=~"$namespace"}'
+                    seriesNameFormat: "{{namespace}}"
+      byWorkloadType:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Allocation Rate by Workload Type"
+            description: "Allocated GPUs attributed to batch Jobs, PyTorchJobs, TrainJobs, and RayJobs."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_namespace_workload_type{namespace=~"$namespace", workload_type=~"$workload_type"}'
+                    seriesNameFormat: "{{namespace}} / {{workload_type}}"
+      byApplication:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Allocation Rate by Application (Shape 4)"
+            description: "Allocated GPUs grouped by rhoai.opendatahub.io/application (or app.kubernetes.io/name fallback)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_application{namespace=~"$namespace", application=~"$application"}'
+                    seriesNameFormat: "{{namespace}} / {{application}}"
+      byServedModel:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Allocation Rate by Served Model (Shape 5)"
+            description: "Allocated GPUs grouped by KServe InferenceService or LLMInferenceService name."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_served_model{namespace=~"$namespace", served_model=~"$served_model"}'
+                    seriesNameFormat: "{{namespace}} / {{served_model}}"
+      byControllerOwner:
+        kind: Panel
+        spec:
+          display:
+            name: "Top Workload Controllers by Allocated GPUs"
+            description: "Top 15 Kubernetes controller owners (e.g. TrainJob, PyTorchJob, Job, ReplicaSet, StatefulSet) joined via accelerator_pod_owner."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      topk(15,
+                        sum by (namespace, owner_kind, owner_name) (
+                          accelerator_gpu_hours_allocated{namespace=~"$namespace"}
+                          * on (namespace, pod) group_left (owner_kind, owner_name)
+                          accelerator_pod_owner{namespace=~"$namespace"}
+                        )
+                      )
+                    seriesNameFormat: "{{namespace}} / {{owner_kind}}/{{owner_name}}"
+      memoryByTenant:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Memory Allocated vs. Used by Tenant (Shape 13)"
+            description: "Point-in-time framebuffer capacity and usage gauges per tenant."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                format:
+                  unit: bytes
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_memory_allocated_bytes_by_namespace{namespace=~"$namespace"}'
+                    seriesNameFormat: "Allocated - {{namespace}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_memory_used_bytes_by_namespace{namespace=~"$namespace"}'
+                    seriesNameFormat: "Used - {{namespace}}"
+      powerByTenant:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Power Draw by Tenant (W, Shape 14)"
+            description: "Instantaneous GPU power draw summed per tenant namespace."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_power_usage_watts_by_namespace{namespace=~"$namespace"}'
+                    seriesNameFormat: "{{namespace}}"
+      byDevice:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Allocation Rate by Device UUID (Shape 7)"
+            description: "Per-device attributed GPU rate by tenant, GPU family, and UUID."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_device{namespace=~"$namespace"}'
+                    seriesNameFormat: "{{namespace}} / {{modelName}} ({{UUID}})"

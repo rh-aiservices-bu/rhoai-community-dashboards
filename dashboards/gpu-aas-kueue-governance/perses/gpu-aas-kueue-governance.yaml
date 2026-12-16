@@ -1,0 +1,549 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: dashboard-99-gpu-aas-kueue-governance-admin
+  namespace: redhat-ods-monitoring
+  labels:
+    platform.opendatahub.io/part-of: dashboard
+spec:
+  config:
+    display:
+      name: "[C] - GPU-aaS Kueue Governance"
+      description: "Kueue GPU quota utilization, per-flavor borrowing and lending headroom, beyond-quota tenant GPU-hours, Cohort and ResourceFlavor attribution, and unadmitted backlog."
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: cohort
+          display:
+            name: Cohort
+            description: "Filter Kueue Cohort and quota panels."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: cohort
+              matchers:
+                - accelerator_gpu_hours_allocated_by_namespace_cohort
+      - kind: ListVariable
+        spec:
+          name: cluster_queue
+          display:
+            name: ClusterQueue
+            description: "Filter ClusterQueue quota, borrowing, and queue-slice panels."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: label_kueue_x_k8s_io_cluster_queue_name
+              matchers:
+                - accelerator_gpu_hours_allocated_by_namespace_queue
+      - kind: ListVariable
+        spec:
+          name: gpu_tier
+          display:
+            name: GPU Tier (ResourceFlavor)
+            description: "Filter ResourceFlavor / GPU tier panels."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: gpu_tier
+              matchers:
+                - accelerator_gpu_hours_allocated_by_namespace_gpu_tier
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display:
+            name: Tenant (Namespace)
+            description: "Filter tenant-scoped queue, cohort, tier, and beyond-quota panels."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: namespace
+              matchers:
+                - accelerator_gpu_hours_allocated_by_namespace_queue
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: "Quota Utilization, Borrowing & Lending"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/statNominalQuota"
+              x: 0
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statQueueUsage"
+              x: 6
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statActiveBorrowing"
+              x: 12
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statBeyondQuotaHours"
+              x: 18
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/quotaUtilizationByCq"
+              x: 0
+              "y": 5
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/borrowingVsLending"
+              x: 12
+              "y": 5
+              width: 12
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Beyond-Quota Attribution (Shape 11)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/beyondQuotaRate"
+              x: 0
+              "y": 0
+              width: 14
+              height: 8
+            - content:
+                $ref: "#/spec/panels/beyondQuotaTable"
+              x: 14
+              "y": 0
+              width: 10
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Cohort, ResourceFlavor Tier & Queue Breakdown (Shapes 9 & 10)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/byCohort"
+              x: 0
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/byGpuTier"
+              x: 12
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/byNamespaceQueue"
+              x: 0
+              "y": 8
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/unadmittedWorkloads"
+              x: 12
+              "y": 8
+              width: 12
+              height: 8
+    panels:
+      statNominalQuota:
+        kind: Panel
+        spec:
+          display:
+            name: "Nominal GPU Quota"
+            description: "Total nominal nvidia.com/gpu quota across selected ClusterQueues, Cohorts, and ResourceFlavors."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}) or vector(0)'
+                    seriesNameFormat: "Nominal Quota"
+      statQueueUsage:
+        kind: Panel
+        spec:
+          display:
+            name: "Kueue GPU Usage"
+            description: "Current Kueue ClusterQueue nvidia.com/gpu usage across selected filters."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}) or vector(0)'
+                    seriesNameFormat: "Queue Usage"
+      statActiveBorrowing:
+        kind: Panel
+        spec:
+          display:
+            name: "Active Borrowed GPUs"
+            description: "Per-flavor excess usage above nominal quota summed across selected ClusterQueues."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum(
+                        clamp_min(
+                          sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"})
+                          - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}),
+                          0
+                        )
+                      ) or vector(0)
+                    seriesNameFormat: "Borrowed GPUs"
+      statBeyondQuotaHours:
+        kind: Panel
+        spec:
+          display:
+            name: "Beyond-Quota GPU-Hours ($__range)"
+            description: "Integrated tenant beyond-quota GPU-hours over $__range (Shape 11, 15s evaluation interval)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(sum_over_time(accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~"$namespace", label_kueue_x_k8s_io_cluster_queue_name=~"$cluster_queue"}[$__range])) * 15 / 3600 or vector(0)'
+                    seriesNameFormat: "Beyond-Quota GPU-hrs"
+      quotaUtilizationByCq:
+        kind: Panel
+        spec:
+          display:
+            name: "GPU Quota Utilization % by ClusterQueue"
+            description: "Ratio of Kueue GPU resource usage to nominal quota per ClusterQueue. Values above 100% indicate active borrowing."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                format:
+                  unit: percent
+              thresholds:
+                steps:
+                  - value: 85
+                    color: orange
+                  - value: 100
+                    color: red
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      100 * (
+                        sum by (cluster_queue) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"})
+                        / clamp_min(sum by (cluster_queue) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}), 1e-9)
+                      )
+                    seriesNameFormat: "{{cluster_queue}}"
+      borrowingVsLending:
+        kind: Panel
+        spec:
+          display:
+            name: "Borrowing vs. Lending Headroom by ClusterQueue (GPUs)"
+            description: "Per-flavor excess above nominal quota (borrowing) alongside unused nominal quota (lending capacity) per ClusterQueue."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum by (cluster_queue) (
+                        clamp_min(
+                          sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"})
+                          - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}),
+                          0
+                        )
+                      )
+                    seriesNameFormat: "Borrowing - {{cluster_queue}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      sum by (cluster_queue) (
+                        clamp_min(
+                          sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_nominal_quota{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"})
+                          - sum by (cluster_queue, cohort, flavor) (kueue_cluster_queue_resource_usage{resource="nvidia.com/gpu", cluster_queue=~"$cluster_queue", cohort=~"$cohort", flavor=~"$gpu_tier"}),
+                          0
+                        )
+                      )
+                    seriesNameFormat: "Lending Headroom - {{cluster_queue}}"
+      beyondQuotaRate:
+        kind: Panel
+        spec:
+          display:
+            name: "Beyond-Quota GPU Rate by Tenant & ClusterQueue"
+            description: "Instantaneous beyond-quota GPU rate allocated by tenant share of each ClusterQueue (Shape 11)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~"$namespace", label_kueue_x_k8s_io_cluster_queue_name=~"$cluster_queue"}'
+                    seriesNameFormat: "{{namespace}} ({{label_kueue_x_k8s_io_cluster_queue_name}})"
+      beyondQuotaTable:
+        kind: Panel
+        spec:
+          display:
+            name: "Beyond-Quota GPU-Hours by Tenant ($__range)"
+            description: "Integrated beyond-quota GPU-hours per tenant and ClusterQueue over $__range."
+          plugin:
+            kind: Table
+            spec:
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - hide: true
+                  name: name
+                - align: left
+                  enableSorting: true
+                  header: Tenant
+                  name: namespace
+                - align: left
+                  enableSorting: true
+                  header: ClusterQueue
+                  name: label_kueue_x_k8s_io_cluster_queue_name
+                - align: right
+                  enableSorting: true
+                  sort: desc
+                  format:
+                    unit: decimal
+                    decimalPlaces: 2
+                  header: Beyond-Quota GPU-hrs
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace, label_kueue_x_k8s_io_cluster_queue_name) (sum_over_time(accelerator_gpu_hours_beyond_quota_by_namespace{namespace=~"$namespace", label_kueue_x_k8s_io_cluster_queue_name=~"$cluster_queue"}[$__range])) * 15 / 3600'
+                    seriesNameFormat: "{{namespace}} / {{label_kueue_x_k8s_io_cluster_queue_name}}"
+      byCohort:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPU Rate by Kueue Cohort (Shape 9)"
+            description: "Allocated GPUs attributed to each tenant and Kueue Cohort."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_namespace_cohort{namespace=~"$namespace", cohort=~"$cohort"}'
+                    seriesNameFormat: "{{cohort}} / {{namespace}}"
+      byGpuTier:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPU Rate by GPU Tier / ResourceFlavor (Shape 10)"
+            description: "Allocated GPUs grouped by tenant and Kueue ResourceFlavor (gpu_tier)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_namespace_gpu_tier{namespace=~"$namespace", gpu_tier=~"$gpu_tier"}'
+                    seriesNameFormat: "{{gpu_tier}} / {{namespace}}"
+      byNamespaceQueue:
+        kind: Panel
+        spec:
+          display:
+            name: "Allocated GPU Rate by Namespace & ClusterQueue"
+            description: "Kueue-enriched tenant GPU allocation rate by ClusterQueue (empty queue label indicates non-Kueue passthrough)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_namespace_queue{namespace=~"$namespace", label_kueue_x_k8s_io_cluster_queue_name=~"$cluster_queue"}'
+                    seriesNameFormat: "{{namespace}} / {{label_kueue_x_k8s_io_cluster_queue_name}}"
+      unadmittedWorkloads:
+        kind: Panel
+        spec:
+          display:
+            name: "Unadmitted Workloads by LocalQueue & ClusterQueue"
+            description: "Federated Kueue unadmitted workload backlog waiting for admission (requires UnadmittedWorkloadsObservability)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum by (namespace, name, cluster_queue) (kueue_local_queue_unadmitted_workloads{namespace=~"$namespace", cluster_queue=~"$cluster_queue"})'
+                    seriesNameFormat: "{{namespace}}/{{name}} -> {{cluster_queue}}"

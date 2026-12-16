@@ -1,0 +1,7 @@
+title: "GPU-aaS Metering Health"
+summary: >-
+  DCGM scrape health, missing telemetry percentage, profiler and attribution completeness across
+  billing shapes, and time-sliced GPU reconciliation for RHOAI GPU-aaS billing validation.
+audience: SREs, observability administrators, and FinOps auditors verifying GPU billing integrity
+maintainer: suhasvkashyap
+rhoai: "3.6"

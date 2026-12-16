@@ -1,0 +1,499 @@
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: dashboard-99-gpu-aas-metering-health-admin
+  namespace: redhat-ods-monitoring
+  labels:
+    platform.opendatahub.io/part-of: dashboard
+spec:
+  config:
+    display:
+      name: "[C] - GPU-aaS Metering Health"
+      description: "DCGM scrape availability, missing telemetry percentage, profiler and attribution completeness across billing shapes, and time-slicing audit."
+    duration: 3h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: node
+          display:
+            name: Node
+            description: "Filter node-level DCGM scrape health and device reconciliation panels."
+          allowAllValue: true
+          allowMultiple: true
+          defaultValue: $__all
+          customAllValue: ".*"
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              datasource:
+                kind: PrometheusDatasource
+                name: data-science-prometheus-datasource
+              labelName: node
+              matchers:
+                - accelerator_dcgm_scrape_availability
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: "DCGM Scrape Health & Missing Telemetry"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/statScrapeTargetsUp"
+              x: 0
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statMinAvailability"
+              x: 6
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statMissingTelemetryPct"
+              x: 12
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/statProfilerCoveragePct"
+              x: 18
+              "y": 0
+              width: 6
+              height: 5
+            - content:
+                $ref: "#/spec/panels/scrapeAvailabilityByNode"
+              x: 0
+              "y": 5
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/scrapeUpByInstance"
+              x: 12
+              "y": 5
+              width: 12
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Attribution Completeness Audit (Cluster-Wide Shapes)"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/attributionCoverageTrends"
+              x: 0
+              "y": 0
+              width: 16
+              height: 8
+            - content:
+                $ref: "#/spec/panels/unprofiledAllocatedRate"
+              x: 16
+              "y": 0
+              width: 8
+              height: 8
+      - kind: Grid
+        spec:
+          display:
+            title: "Device Reconciliation & Time-Slicing Risk"
+            collapse:
+              open: true
+          items:
+            - content:
+                $ref: "#/spec/panels/observedVsAttributed"
+              x: 0
+              "y": 0
+              width: 12
+              height: 8
+            - content:
+                $ref: "#/spec/panels/sharedDevicesAudit"
+              x: 12
+              "y": 0
+              width: 12
+              height: 8
+    panels:
+      statScrapeTargetsUp:
+        kind: Panel
+        spec:
+          display:
+            name: "DCGM Scrape Targets Up"
+            description: "Active built-in DCGM scrape targets (accelerator_dcgm_scrape_up) across selected nodes."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: decimal
+                decimalPlaces: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(accelerator_dcgm_scrape_up{node=~"$node"}) or vector(0)'
+                    seriesNameFormat: "Targets Up"
+      statMinAvailability:
+        kind: Panel
+        spec:
+          display:
+            name: "Min 3m Scrape Availability (%)"
+            description: "Lowest 3-minute DCGM scrape availability across selected nodes."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: percent
+                decimalPlaces: 2
+              thresholds:
+                steps:
+                  - value: 0
+                    color: red
+                  - value: 95
+                    color: orange
+                  - value: 99
+                    color: green
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * min(accelerator_dcgm_scrape_availability{node=~"$node"})'
+                    seriesNameFormat: "Min Availability %"
+      statMissingTelemetryPct:
+        kind: Panel
+        spec:
+          display:
+            name: "Missing Telemetry (%)"
+            description: "Approximate missing DCGM scrape fraction over the last 3 minutes (100 * (1 - avg(availability)))."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: percent
+                decimalPlaces: 2
+              thresholds:
+                steps:
+                  - value: 0
+                    color: green
+                  - value: 1
+                    color: orange
+                  - value: 5
+                    color: red
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * (1 - avg(accelerator_dcgm_scrape_availability{node=~"$node"}))'
+                    seriesNameFormat: "Missing %"
+      statProfilerCoveragePct:
+        kind: Panel
+        spec:
+          display:
+            name: "Profiler Coverage (%)"
+            description: "Share of allocated GPUs covered by DCGM profiling metrics (Shape 12 active + idle / Shape 3 cluster total)."
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last
+              format:
+                unit: percent
+                decimalPlaces: 1
+              thresholds:
+                steps:
+                  - value: 0
+                    color: red
+                  - value: 80
+                    color: orange
+                  - value: 98
+                    color: green
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      100 * (
+                        ((sum(accelerator_gpu_hours_active_by_namespace) or vector(0))
+                         + (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0)))
+                        / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9)
+                      )
+                    seriesNameFormat: "Profiler Coverage %"
+      scrapeAvailabilityByNode:
+        kind: Panel
+        spec:
+          display:
+            name: "DCGM Scrape Availability by Node (%, 3m rolling)"
+            description: "Rolling 3-minute scrape availability per node and component. Drops below 100% indicate potential billing undercount windows."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                format:
+                  unit: percent
+                min: 0
+                max: 100
+              thresholds:
+                steps:
+                  - value: 95
+                    color: red
+                  - value: 99
+                    color: orange
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - min
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * accelerator_dcgm_scrape_availability{node=~"$node"}'
+                    seriesNameFormat: "{{node}} ({{component}})"
+      scrapeUpByInstance:
+        kind: Panel
+        spec:
+          display:
+            name: "DCGM Scrape Up by Node & Instance"
+            description: "Per-instance scrape state (1 = up, 0 = down). Surfaces individual collector replica failures masked by max-by availability."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                min: 0
+                max: 1
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - min
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_dcgm_scrape_up{node=~"$node"}'
+                    seriesNameFormat: "{{node}} / {{component}} ({{instance}})"
+      attributionCoverageTrends:
+        kind: Panel
+        spec:
+          display:
+            name: "Billing Dimension Attribution Completeness (% of Cluster Allocated)"
+            description: "Share of cluster allocated GPU rate (Shape 3) successfully enriched into each optional billing dimension."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              yAxis:
+                format:
+                  unit: percent
+                min: 0
+                max: 100
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - mean
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      100 * (
+                        ((sum(accelerator_gpu_hours_active_by_namespace) or vector(0))
+                         + (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0)))
+                        / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9)
+                      )
+                    seriesNameFormat: "Profiler (Shape 12)"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * ((sum(accelerator_gpu_hours_allocated_by_application) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))'
+                    seriesNameFormat: "Application (Shape 4)"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * ((sum(accelerator_gpu_hours_allocated_by_served_model) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))'
+                    seriesNameFormat: "Served Model (Shape 5)"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_cohort) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))'
+                    seriesNameFormat: "Kueue Cohort (Shape 9)"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_gpu_tier) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))'
+                    seriesNameFormat: "GPU Tier (Shape 10)"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: '100 * ((sum(accelerator_gpu_hours_allocated_by_namespace_workload_type) or vector(0)) / clamp_min(sum(accelerator_gpu_hours_allocated_by_cluster), 1e-9))'
+                    seriesNameFormat: "Workload Type"
+      unprofiledAllocatedRate:
+        kind: Panel
+        spec:
+          display:
+            name: "Unprofiled Allocated GPUs (Unknown Activity)"
+            description: "Allocated GPUs lacking DCGM profiler series (Shape 3 minus Shape 12 active and idle)."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: |
+                      clamp_min(
+                        (sum(accelerator_gpu_hours_allocated_by_cluster) or vector(0))
+                        - (sum(accelerator_gpu_hours_active_by_namespace) or vector(0))
+                        - (sum(accelerator_gpu_hours_idle_by_namespace) or vector(0)),
+                        0
+                      )
+                    seriesNameFormat: "Unprofiled Allocated GPUs"
+      observedVsAttributed:
+        kind: Panel
+        spec:
+          display:
+            name: "Observed Physical GPUs vs. Trusted Attributed GPUs"
+            description: "Compares distinct physical DCGM devices against trusted workload-attributed GPUs on selected nodes. Zero attributed GPUs while workloads run indicates missing DCGM pod mapping."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - min
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'count(count by (node, gpu) (accelerator_gpu_utilization{node=~"$node"}))'
+                    seriesNameFormat: "Observed Physical GPUs"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'sum(accelerator_gpu_hours_allocated{node=~"$node"}) or vector(0)'
+                    seriesNameFormat: "Trusted Attributed GPUs"
+      sharedDevicesAudit:
+        kind: Panel
+        spec:
+          display:
+            name: "Time-Sliced / Multi-Assigned Device Audit (Shape 7 > 1)"
+            description: "Count and identity of GPU UUIDs with additive simultaneous assignments. Review before chargeback to prevent unintended double-counting."
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+                values:
+                  - last
+                  - max
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'count(accelerator_gpu_hours_allocated_by_device > 1) or vector(0)'
+                    seriesNameFormat: "Shared Device Count"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: data-science-prometheus-datasource
+                    query: 'accelerator_gpu_hours_allocated_by_device > 1'
+                    seriesNameFormat: "{{namespace}} / {{modelName}} ({{UUID}})"
